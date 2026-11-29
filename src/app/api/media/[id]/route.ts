@@ -1,5 +1,6 @@
 import { head } from "@vercel/blob";
 import { readMedia, useBlob } from "@/lib/media";
+import { ttbSignatureFile } from "@/lib/tiktok-business";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,11 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ) {
   const { id } = await ctx.params;
+  // Signatuurbestand waarmee TikTok Business controleert dat /api/media/ van ons is.
+  if (!BLOB_ID_RE.test(id)) {
+    const sig = await ttbSignatureFile(id);
+    if (sig) return new Response(sig, { headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
   const media = await readMedia(id);
   if (media) {
     return new Response(new Uint8Array(media.buffer), {

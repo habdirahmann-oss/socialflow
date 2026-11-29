@@ -290,3 +290,68 @@ export async function ttbPublishPhotos(
   await waitForPublish(conn, data.share_id);
   return { id: data.share_id };
 }
+
+/* ---------------- URL-eigendom (nodig voor fotoposts) ---------------- */
+
+/**
+ * Fotoposts laten TikTok de foto's zelf ophalen (photo_images). Dat mag alleen
+ * van een URL-prefix die bij déze Business-app als eigendom is geverifieerd.
+ * Wij verifiëren `${APP_URL}/api/media/`: daar staan alle foto's, en de
+ * mediaroute serveert ook het signatuurbestand (zie ttbSignatureFile).
+ */
+export const TTB_MEDIA_PREFIX = `${APP_URL}/api/media/`;
+const PROPERTY_KEY = "ttb:url-property";
+
+export interface TtbUrlProperty {
+  property_type?: number; // 1 = domein, 2 = URL-prefix
+  url?: string;
+  property_status?: number; // 1 = geverifieerd, 2 = niet geverifieerd
+  signature?: string;
+  file_name?: string;
+}
+
+const propertyBody = (url: string) => ({
+  app_id: TTB.appId,
+  secret: TTB.appSecret,
+  url_property_meta: { property_type: 2, url },
+});
+
+export async function ttbListProperties(): Promise<TtbUrlProperty[]> {
+  const q = new URLSearchParams({ app_id: TTB.appId, secret: TTB.appSecret });
+  const res = await fetchJson<{
+    code?: number;
+    message?: string;
+    data?: { url_property_info_list?: TtbUrlProperty[] };
+  }>(`${API}/business/property/list/?${q}`, { method: "GET" }, { label: "TikTok-URL's ophalen" });
+  if (res.code !== 0) throw new Error(`TikTok-URL's ophalen: ${res.message || `code ${res.code}`}`);
+  return res.data?.url_property_info_list || [];
+}
+
+/** Prefix aanmelden; bewaart bestandsnaam + signatuur zodat de mediaroute ze kan serveren. */
+export async function ttbAddMediaProperty(): Promise<TtbUrlProperty> {
+  const data = await call<{ url_property_info?: TtbUrlProperty }>(
+    "/business/property/add/",
+    propertyBody(TTB_MEDIA_PREFIX),
+    "TikTok-URL aanmelden",
+  );
+  const info = data?.url_property_info || {};
+  if (info.file_name && info.signature) {
+    await kvSet(PROPERTY_KEY, { file_name: info.file_name, signature: info.signature });
+  }
+  return info;
+}
+
+export async function ttbVerifyMediaProperty(): Promise<TtbUrlProperty> {
+  const data = await call<{ url_property_info?: TtbUrlProperty }>(
+    "/business/property/verify/",
+    propertyBody(TTB_MEDIA_PREFIX),
+    "TikTok-URL verifiëren",
+  );
+  return data?.url_property_info || {};
+}
+
+/** Signatuurbestand voor de mediaroute, als `name` het aangemelde bestand is. */
+export async function ttbSignatureFile(name: string): Promise<string | null> {
+  const p = await kvGet<{ file_name: string; signature: string }>(PROPERTY_KEY);
+  return p && p.file_name === name ? p.signature : null;
+}
