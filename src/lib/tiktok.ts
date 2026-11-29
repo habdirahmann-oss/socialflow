@@ -464,7 +464,7 @@ export async function postPhotosToTikTok(
             title: (title || caption.split("\n")[0] || "").slice(0, 90),
             description: caption.slice(0, 4000),
             ...(direct ? postInfo : {}),
-            auto_add_music: true,
+            auto_add_music: false, // geen automatische muziek bij fotoposts
           },
           source_info: {
             source: "PULL_FROM_URL",

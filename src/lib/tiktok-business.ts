@@ -280,7 +280,7 @@ export async function ttbPublishPhotos(
         ...postInfo(caption, settings, "photo"),
         title: (title || caption.split("\n")[0] || "").slice(0, 90),
         privacy_level: s?.privacy || "PUBLIC_TO_EVERYONE",
-        auto_add_music: true,
+        auto_add_music: false, // geen automatische muziek bij fotoposts
       },
     },
     "TikTok-fotopost publiceren",
