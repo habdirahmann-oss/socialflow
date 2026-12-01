@@ -1,6 +1,6 @@
 import { kvGet, kvSet, kvUpdate, withLock } from "./store";
 import { APP_URL } from "./config";
-import { fetchJson, downloadBuffer, MEDIA_TIMEOUT_MS, HttpError } from "./http";
+import { fetchJson, fetchRaw, videoContentType, HttpError } from "./http";
 import {
   REFRESH_LOCK,
   errorText,
@@ -291,6 +291,14 @@ export function youtubeMetadata(
   return { title: t, description: cutBytes(clean(description), 5000) };
 }
 
+/** Upload-tijd: genoeg voor grote video's, maar binnen de functie-limiet (300 s). */
+const YT_UPLOAD_TIMEOUT_MS = 200_000;
+
+/**
+ * Upload via YouTube's resumable upload, met de video als stream: de video
+ * gaat in stukjes van Blob door naar YouTube en staat nooit in z'n geheel in
+ * het geheugen (een video van ~230 MB liet de functie anders vastlopen).
+ */
 export async function postToYouTube(
   conn: YouTubeConnection,
   videoUrl: string,
@@ -298,35 +306,43 @@ export async function postToYouTube(
   description: string,
   placement: YouTubePlacement = "short",
 ): Promise<{ id: string; url: string; privacyStatus?: string }> {
-  const { buffer: video, contentType } = await downloadBuffer(videoUrl, {
-    label: "Video ophalen",
-  });
+  const src = await fetchRaw(videoUrl, {}, { label: "Video ophalen", timeoutMs: YT_UPLOAD_TIMEOUT_MS });
+  const length = Number(src.headers.get("content-length") || "0");
+  if (!src.body || !length) throw new Error("Video ophalen: onbekende bestandsgrootte");
+  const contentType = videoContentType(src.headers.get("content-type"), videoUrl);
   const meta = youtubeMetadata(title, description, placement);
 
-  const metadata = JSON.stringify({
-    snippet: { title: meta.title, description: meta.description },
-    status: { privacyStatus: "public", selfDeclaredMadeForKids: false },
-  });
-
-  const boundary = "socialflow-upload";
-  const head = Buffer.from(
-    `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\ncontent-type: ${contentType}\r\n\r\n`,
-    "utf8",
-  );
-  const tail = Buffer.from(`\r\n--${boundary}--`, "utf8");
-  const body = Buffer.concat([head, video, tail]);
-
-  const data = await fetchJson<{ id?: string; status?: { privacyStatus?: string } }>(
-    "https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=multipart",
+  // 1. Uploadsessie starten met de metadata.
+  const init = await fetchRaw(
+    "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
     {
       method: "POST",
       headers: {
         authorization: `Bearer ${conn.accessToken}`,
-        "content-type": `multipart/related; boundary=${boundary}`,
+        "content-type": "application/json; charset=UTF-8",
+        "x-upload-content-type": contentType,
+        "x-upload-content-length": String(length),
       },
-      body: new Uint8Array(body),
+      body: JSON.stringify({
+        snippet: { title: meta.title, description: meta.description },
+        status: { privacyStatus: "public", selfDeclaredMadeForKids: false },
+      }),
     },
-    { label: "YouTube-upload", timeoutMs: MEDIA_TIMEOUT_MS },
+    { label: "YouTube-upload starten" },
+  );
+  const uploadUrl = init.headers.get("location");
+  if (!uploadUrl) throw new Error("YouTube-upload starten: geen upload-adres ontvangen");
+
+  // 2. De video zelf als stream doorsturen.
+  const data = await fetchJson<{ id?: string; status?: { privacyStatus?: string } }>(
+    uploadUrl,
+    {
+      method: "PUT",
+      headers: { "content-type": contentType, "content-length": String(length) },
+      body: src.body,
+      duplex: "half",
+    } as RequestInit,
+    { label: "YouTube-upload", timeoutMs: YT_UPLOAD_TIMEOUT_MS },
   );
   if (!data.id) throw new Error("YouTube-upload: geen video-id ontvangen");
   return {
