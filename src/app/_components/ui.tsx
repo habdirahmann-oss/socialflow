@@ -205,6 +205,7 @@ export function EmptyState() {
       <h3 className="text-base font-semibold">Hier zie je je post</h3>
       <p className="mt-2 max-w-xs text-sm text-muted">
         Kies je media en kanalen en klik op{" "}
+        <span className="font-medium text-foreground">Zelf caption schrijven</span> of{" "}
         <span className="font-medium text-foreground">Schrijf captions met AI</span>. Je ziet
         dan per kanaal een preview die je nog kunt aanpassen.
       </p>

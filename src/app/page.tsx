@@ -755,6 +755,62 @@ export default function Page() {
     }
   };
 
+  /** Lege caption voor een kanaal (zelf schrijven), met de tekst van een al ingevuld kanaal als start. */
+  const blankCaption = (pid: PlatformId, from?: PlatformCaption): PlatformCaption => ({
+    caption: from?.caption ?? "",
+    story: "",
+    hashtags: from?.hashtags ? [...from.hashtags] : [],
+    ...(pid === "youtube" || pid === "tiktok" ? { title: from?.title ?? "" } : {}),
+  });
+
+  /** Zelf schrijven: opent de editor voor alle gekozen kanalen zonder AI. */
+  const writeOwn = (only?: PlatformId) => {
+    if (selected.size === 0) {
+      showToast("Kies eerst minstens één kanaal");
+      return;
+    }
+    const targets = only ? [only] : selectedList.map((p) => p.id);
+    setCaptions((c) => {
+      const filled = Object.values(c).find((x) => x?.caption?.trim());
+      const next = { ...c };
+      for (const pid of targets) if (!next[pid]) next[pid] = blankCaption(pid, filled);
+      return next;
+    });
+    setEdited((e) => {
+      const next = new Set(e);
+      for (const pid of targets) next.add(pid);
+      return next;
+    });
+    if (!only) setSource("zelf");
+    setActivePreview(targets[0]);
+  };
+
+  /** Tekst + hashtags van dit kanaal overnemen op alle andere gekozen kanalen. */
+  const copyToAll = (pid: PlatformId) => {
+    const src = captions[pid];
+    if (!src) return;
+    const others = selectedList.map((p) => p.id).filter((id) => id !== pid);
+    if (
+      others.some((id) => captions[id]?.caption?.trim()) &&
+      !window.confirm("De tekst van de andere kanalen wordt overschreven. Doorgaan?")
+    ) {
+      return;
+    }
+    setCaptions((c) => {
+      const next = { ...c };
+      for (const id of others) {
+        next[id] = { ...(next[id] ?? blankCaption(id)), caption: src.caption, hashtags: [...src.hashtags] };
+      }
+      return next;
+    });
+    setEdited((e) => {
+      const next = new Set(e);
+      for (const id of others) next.add(id);
+      return next;
+    });
+    showToast(`Tekst overgenomen op ${others.length} ${others.length === 1 ? "kanaal" : "kanalen"}`);
+  };
+
   const updateCaption = (pid: PlatformId, patch: Partial<PlatformCaption>) => {
     setCaptions((c) => {
       const cur = c[pid];
@@ -1505,6 +1561,16 @@ export default function Page() {
               </div>
             </Card>
 
+            {/* zelf schrijven */}
+            <button
+              type="button"
+              onClick={() => writeOwn()}
+              disabled={loading || Boolean(genFor) || selected.size === 0}
+              className="rounded-xl border border-border bg-surface px-5 py-3 text-sm font-semibold transition hover:bg-surface-2 disabled:opacity-60"
+            >
+              ✍️ Zelf caption schrijven
+            </button>
+
             {/* generate button */}
             <button
               onClick={generate}
@@ -1552,7 +1618,7 @@ export default function Page() {
                   ))}
                   {source && (
                     <span className="ml-auto rounded-full border border-border px-2.5 py-1 text-[11px] text-muted">
-                      bron: {source === "claude" ? "Claude AI" : "lokaal"}
+                      {source === "zelf" ? "zelf geschreven" : `bron: ${source === "claude" ? "Claude AI" : "lokaal"}`}
                     </span>
                   )}
                 </div>
@@ -1568,12 +1634,24 @@ export default function Page() {
                         handle={previewName(currentAccount, previewId)}
                       />
                     </div>
+                    <div className="flex flex-col gap-2">
+                    {selectedList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => copyToAll(previewId)}
+                        disabled={!activeCaption.caption.trim()}
+                        className="self-end rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-surface-2 disabled:opacity-40"
+                      >
+                        Zelfde tekst voor alle kanalen
+                      </button>
+                    )}
                     <CaptionEditor
                       key={previewId}
                       platform={previewId}
                       caption={activeCaption}
                       onChange={(patch) => updateCaption(previewId, patch)}
                     />
+                    </div>
                   </div>
                 ) : previewId ? (
                   <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
@@ -1591,6 +1669,13 @@ export default function Page() {
                       ) : (
                         "Genereer voor dit kanaal"
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => writeOwn(previewId)}
+                      className="rounded-lg border border-border px-4 py-2 text-xs font-semibold hover:bg-surface-2"
+                    >
+                      Zelf schrijven
                     </button>
                     <p className="text-[11px]">De andere kanalen blijven zoals ze zijn.</p>
                   </div>

@@ -17,7 +17,14 @@ export async function GET(req: Request) {
   const offset = Math.min(8, Math.max(-8, Number(params.get("offset")) || 0));
   const weeks = weekKeys(Date.now(), count, offset);
   const accounts = await listAccounts();
-  return NextResponse.json({ weeks, accounts: await contentProgress(accounts, weeks) });
+  const progress = await contentProgress(accounts, weeks);
+  const names = Object.fromEntries(accounts.map((a) => [a.id, a.name]));
+  return NextResponse.json({
+    weeks,
+    accounts: Object.fromEntries(
+      Object.entries(progress).map(([id, p]) => [id, { name: names[id], ...p }]),
+    ),
+  });
 }
 
 /** PUT {accountId, active?, visual?, video?} — weekdoel van een klant aanpassen. */

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import LogoutLink from "./LogoutLink";
 
-type NavHref = "/klanten" | "/" | "/planning" | "/verbindingen";
+type NavHref = "/klanten" | "/" | "/kalender" | "/planning" | "/verbindingen";
 
 const ITEMS: { href: NavHref; label: string; icon: React.ReactNode }[] = [
   {
@@ -20,6 +20,16 @@ const ITEMS: { href: NavHref; label: string; icon: React.ReactNode }[] = [
     label: "Nieuwe post",
     icon: (
       <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+    ),
+  },
+  {
+    href: "/kalender",
+    label: "Contentkalender",
+    icon: (
+      <>
+        <rect x="4" y="3.5" width="16" height="17" rx="2.5" />
+        <path d="M8 9l1.5 1.5L12 8M8 15l1.5 1.5L12 14M14.5 9.5H17M14.5 15.5H17" strokeLinecap="round" strokeLinejoin="round" />
+      </>
     ),
   },
   {
