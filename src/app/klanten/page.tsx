@@ -7,6 +7,7 @@ import PlatformBadge from "@/components/PlatformBadge";
 import { postJson } from "@/lib/client-fetch";
 import type { PostView } from "@/lib/post-view";
 import type { AccountInfo, AccountsResponse, HealthStatus } from "@/lib/types";
+import type { ContentPlan, WeekProgress } from "@/lib/content-plan";
 import {
   CHANNEL_ORDER,
   LS_ACCOUNT_KEY,
@@ -58,6 +59,7 @@ export default function KlantenPage() {
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(0);
+  const [plans, setPlans] = useState<PlansResponse | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -75,6 +77,10 @@ export default function KlantenPage() {
         setRecent(hist.entries || []);
         setNow(Date.now());
         setError(null);
+      })
+      .then(() => postJson<PlansResponse>("/api/content-plan?weeks=2", undefined, "GET"))
+      .then((p) => {
+        if (alive && p) setPlans(p);
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : "Laden mislukt");
@@ -136,6 +142,20 @@ export default function KlantenPage() {
       setBusy(false);
     }
   };
+
+  const savePlan = async (accountId: string, patch: Partial<ContentPlan>) => {
+    try {
+      await postJson("/api/content-plan", { accountId, ...patch }, "PUT");
+      setPlans(await postJson<PlansResponse>("/api/content-plan?weeks=2", undefined, "GET"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Weekdoel opslaan mislukt");
+    }
+  };
+
+  const activePlans = plans
+    ? Object.values(plans.accounts).filter((p) => p.plan.active)
+    : [];
+  const onTrack = activePlans.filter((p) => p.weeks[0]?.ok).length;
 
   const connectedTotal = accounts.reduce(
     (n, a) => n + CHANNEL_ORDER.filter((pid) => isConnected(a, pid)).length,
@@ -206,7 +226,12 @@ export default function KlantenPage() {
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Klanten" value={data ? `${accounts.length}` : "…"} hint={`max. ${max}`} />
         <Stat label="Kanalen gekoppeld" value={data ? `${connectedTotal}` : "…"} />
-        <Stat label="Gepland" value={data ? `${pending.length}` : "…"} hint="posts" />
+        <Stat
+          label="Weekdoel deze week"
+          value={plans ? `${onTrack}/${activePlans.length}` : "…"}
+          hint="klanten op schema"
+          tone={plans && onTrack < activePlans.length ? "warn" : undefined}
+        />
         <Stat
           label="Aandacht nodig"
           value={data ? `${attention}` : "…"}
@@ -227,7 +252,14 @@ export default function KlantenPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((a) => (
-          <ClientCard key={a.id} account={a} info={perAccount.get(a.id)} now={now} />
+          <ClientCard
+            key={a.id}
+            account={a}
+            info={perAccount.get(a.id)}
+            now={now}
+            plan={plans?.accounts[a.id]}
+            onSavePlan={(patch) => savePlan(a.id, patch)}
+          />
         ))}
       </div>
 
@@ -264,10 +296,14 @@ function ClientCard({
   account: a,
   info,
   now,
+  plan,
+  onSavePlan,
 }: {
   account: AccountInfo;
   info?: { next?: PostView; count: number; last?: PostView };
   now: number;
+  plan?: { plan: ContentPlan; weeks: WeekProgress[] };
+  onSavePlan: (patch: Partial<ContentPlan>) => Promise<void>;
 }) {
   const warnings = healthWarnings(a, now);
   const connected = CHANNEL_ORDER.filter((pid) => isConnected(a, pid));
@@ -321,6 +357,8 @@ function ClientCard({
         </div>
       )}
 
+      {plan && <WeekGoal data={plan} onSave={onSavePlan} />}
+
       <div className="flex flex-col gap-1 border-t border-border pt-3 text-xs">
         <p>
           <span className="text-muted">Volgende post: </span>
@@ -371,5 +409,131 @@ function ClientCard({
         </Link>
       </div>
     </div>
+  );
+}
+
+type PlansResponse = {
+  weeks: string[];
+  accounts: Record<string, { plan: ContentPlan; weeks: WeekProgress[] }>;
+};
+
+const WEEK_LABEL = ["Deze week", "Volgende week"];
+
+/** Weekdoel: per week de vakjes foto/carrousel en video, gevuld = geplaatst, half = ingepland. */
+function WeekGoal({
+  data,
+  onSave,
+}: {
+  data: { plan: ContentPlan; weeks: WeekProgress[] };
+  onSave: (patch: Partial<ContentPlan>) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [visual, setVisual] = useState(data.plan.visual);
+  const [video, setVideo] = useState(data.plan.video);
+  const [active, setActive] = useState(data.plan.active);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    setSaving(true);
+    await onSave({ visual, video, active });
+    setSaving(false);
+    setEditing(false);
+  };
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-border pt-3 text-xs">
+      <div className="flex items-center justify-between">
+        <p className="font-medium">
+          Weekdoel{" "}
+          <span className="font-normal text-muted">
+            {data.plan.active
+              ? `${data.plan.visual + data.plan.video} posts: ${data.plan.visual} foto/carrousel, ${data.plan.video} video`
+              : "uit"}
+          </span>
+        </p>
+        <button
+          type="button"
+          onClick={() => setEditing((v) => !v)}
+          className="text-muted underline-offset-2 hover:underline"
+        >
+          {editing ? "Sluiten" : "Wijzig"}
+        </button>
+      </div>
+
+      {editing && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-2/60 p-2">
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+            Aan
+          </label>
+          <label className="flex items-center gap-1">
+            Foto/carrousel
+            <input
+              type="number"
+              min={0}
+              max={21}
+              value={visual}
+              onChange={(e) => setVisual(Math.max(0, Math.min(21, Number(e.target.value) || 0)))}
+              className="w-12 rounded border border-border bg-surface px-1 py-0.5"
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Video
+            <input
+              type="number"
+              min={0}
+              max={21}
+              value={video}
+              onChange={(e) => setVideo(Math.max(0, Math.min(21, Number(e.target.value) || 0)))}
+              className="w-12 rounded border border-border bg-surface px-1 py-0.5"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void save()}
+            className="rounded bg-brand px-2 py-1 font-semibold text-white disabled:opacity-40"
+          >
+            {saving ? "Opslaan…" : "Opslaan"}
+          </button>
+        </div>
+      )}
+
+      {data.plan.active &&
+        data.weeks.map((w, i) => (
+          <div key={w.week} className="flex items-center gap-2">
+            <span className="w-24 shrink-0 text-muted">{WEEK_LABEL[i] ?? w.week}</span>
+            <Slots label="Foto" p={w.visual} />
+            <Slots label="Video" p={w.video} />
+            <span
+              className={`ml-auto shrink-0 font-medium ${w.ok ? "text-accent" : i === 0 ? "text-amber-600" : "text-muted"}`}
+            >
+              {w.ok ? "op schema" : `nog ${w.total.missing}`}
+            </span>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/** Vakjes per type: vol = geplaatst, gestreept = ingepland, leeg = nog nodig. */
+function Slots({ label, p }: { label: string; p: WeekProgress["visual"] }) {
+  const n = Math.max(p.target, p.posted + p.planned);
+  return (
+    <span className="flex items-center gap-1" title={`${label}: ${p.posted} geplaatst, ${p.planned} ingepland, doel ${p.target}`}>
+      <span className="text-muted">{label}</span>
+      {Array.from({ length: n }, (_, i) => (
+        <span
+          key={i}
+          className={`h-2.5 w-2.5 rounded-sm border ${
+            i < p.posted
+              ? "border-accent bg-accent"
+              : i < p.posted + p.planned
+                ? "border-accent bg-accent/35"
+                : "border-border bg-transparent"
+          }`}
+        />
+      ))}
+    </span>
   );
 }

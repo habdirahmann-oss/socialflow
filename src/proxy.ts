@@ -26,6 +26,8 @@ function isPublic(pathname: string): boolean {
   if (/^\/api\/auth\/[^/]+\/callback\/?$/.test(pathname)) return true;
   // Cron heeft z'n eigen CRON_SECRET-check
   if (pathname.startsWith("/api/cron/")) return true;
+  // Command Center (CRM) heeft z'n eigen CRM_API_KEY-check
+  if (pathname.startsWith("/api/crm/")) return true;
   // Media moet publiek bereikbaar zijn voor Instagram/TikTok
   if (pathname.startsWith("/api/media/")) return true;
   // Statische bestanden uit public/ (logo.png, tiktok-verificatie.txt, ...)
