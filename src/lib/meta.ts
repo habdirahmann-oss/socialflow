@@ -428,6 +428,19 @@ export function metaHealth(store: MetaStore, now = Date.now()): ChannelHealth {
   );
 }
 
+/* ---------------- Verwijderen ---------------- */
+
+/** Verwijdert een eigen post/video van de pagina (Graph DELETE /{id}). */
+export async function deleteFacebookObject(page: MetaPage, objectId: string): Promise<void> {
+  if (!/^[0-9_]+$/.test(objectId)) throw new Error("Facebook-verwijderen: ongeldig id");
+  const data = await fetchJson<{ success?: boolean }>(
+    graphUrl(`/${objectId}`),
+    { method: "DELETE", body: new URLSearchParams({ access_token: page.accessToken }) },
+    { label: "Facebook-verwijderen" },
+  );
+  if (data.success === false) throw new Error("Facebook-verwijderen: niet gelukt");
+}
+
 /* ---------------- Posten ---------------- */
 
 /** Post tekst, foto of video naar een Facebook-pagina (feed). */

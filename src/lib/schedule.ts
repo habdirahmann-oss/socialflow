@@ -39,6 +39,8 @@ export interface ScheduledPost {
   updatedAt?: number;
   lastError?: string;
   dryRun?: boolean;
+  /** Achteraf van de kanalen gehaald: telt niet meer mee voor het weekdoel. */
+  deletedAt?: number;
 }
 
 const KEY = "scheduled-posts";

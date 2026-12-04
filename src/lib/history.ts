@@ -119,6 +119,19 @@ async function finishWithRetry(
   throw lastErr;
 }
 
+/** Markeert een entry als verwijderd van de kanalen (blijft zichtbaar in de geschiedenis). */
+export async function markHistoryDeleted(
+  id: string,
+  now: number = Date.now(),
+): Promise<HistoryEntry | null> {
+  return mutate((all) => {
+    const idx = all.findIndex((e) => e.id === id);
+    if (idx < 0) return { save: false, result: null };
+    all[idx] = { ...all[idx], deletedAt: now, updatedAt: now };
+    return { save: true, result: all[idx] };
+  });
+}
+
 export type HistoryClaim =
   | { kind: "ok"; entry: HistoryEntry }
   | { kind: "notfound" }

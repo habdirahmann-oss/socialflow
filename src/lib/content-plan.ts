@@ -152,7 +152,7 @@ export async function contentProgress(
   // per klant + week de unieke posts
   const buckets = new Map<string, Map<string, PlanPost>>();
   for (const p of all) {
-    if (p.dryRun || p.status === "failed" || !isFeedPost(p)) continue;
+    if (p.dryRun || p.deletedAt || p.status === "failed" || !isFeedPost(p)) continue;
     const when = p.scheduledFor || p.createdAt;
     const week = weekKey(when);
     if (!wanted.has(week)) continue;
