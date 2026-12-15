@@ -27,7 +27,7 @@ export async function GET(req: Request) {
   });
 }
 
-/** PUT {accountId, active?, visual?, video?} — weekdoel van een klant aanpassen. */
+/** PUT {accountId, active?, visual?, video?, from?} — weekdoel van een klant aanpassen. */
 export async function PUT(req: Request) {
   const denied = await requireAuth(req);
   if (denied) return denied;

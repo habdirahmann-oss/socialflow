@@ -90,11 +90,14 @@ export default function KalenderPage() {
     return Object.entries(data.accounts)
       .filter(([, a]) => a.plan.active)
       .map(([id, a]) => ({ id, name: a.name, plan: a.plan, week: a.weeks[0] }))
-      .filter((r) => r.week)
+      .filter((r) => r.week?.started)
       .sort((x, y) => Number(x.week.ok) - Number(y.week.ok) || x.name.localeCompare(y.name, "nl"));
   }, [data]);
 
   const inactive = data ? Object.values(data.accounts).filter((a) => !a.plan.active).length : 0;
+  const later = data
+    ? Object.values(data.accounts).filter((a) => a.plan.active && a.weeks[0] && !a.weeks[0].started)
+    : [];
   const openSlots = rows.reduce((n, r) => n + r.week.total.missing, 0);
   const done = rows.filter((r) => r.week.ok).length;
   const monday = data?.weeks[0];
@@ -189,7 +192,13 @@ export default function KalenderPage() {
         ))}
       </div>
 
-      {data && rows.length === 0 && (
+      {later.map((a) => (
+        <p key={a.name} className="mt-5 text-xs text-muted">
+          {a.name} telt mee vanaf de week van {a.plan.from && weekRange(a.plan.from)}.
+        </p>
+      ))}
+
+      {data && rows.length === 0 && later.length === 0 && (
         <p className="text-sm text-muted">Geen klanten met een weekdoel. Zet het aan bij Klanten via &lsquo;Wijzig&rsquo;.</p>
       )}
       {inactive > 0 && (

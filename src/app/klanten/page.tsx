@@ -153,7 +153,7 @@ export default function KlantenPage() {
   };
 
   const activePlans = plans
-    ? Object.values(plans.accounts).filter((p) => p.plan.active)
+    ? Object.values(plans.accounts).filter((p) => p.plan.active && p.weeks[0]?.started)
     : [];
   const onTrack = activePlans.filter((p) => p.weeks[0]?.ok).length;
 
@@ -506,9 +506,9 @@ function WeekGoal({
             <Slots label="Foto" p={w.visual} />
             <Slots label="Video" p={w.video} />
             <span
-              className={`ml-auto shrink-0 font-medium ${w.ok ? "text-accent" : i === 0 ? "text-amber-600" : "text-muted"}`}
+              className={`ml-auto shrink-0 font-medium ${!w.started ? "text-muted" : w.ok ? "text-accent" : i === 0 ? "text-amber-600" : "text-muted"}`}
             >
-              {w.ok ? "op schema" : `nog ${w.total.missing}`}
+              {!w.started ? "telt nog niet mee" : w.ok ? "op schema" : `nog ${w.total.missing}`}
             </span>
           </div>
         ))}

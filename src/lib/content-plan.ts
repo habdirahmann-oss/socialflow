@@ -17,6 +17,8 @@ export interface ContentPlan {
   visual: number;
   /** Aantal video's (reels/shorts/TikToks) per week. */
   video: number;
+  /** Eerste week (maandag, YYYY-MM-DD) die meetelt; leeg = altijd. */
+  from?: string;
 }
 
 export const DEFAULT_PLAN: ContentPlan = { active: true, visual: 1, video: 2 };
@@ -39,6 +41,18 @@ export function parsePlan(v: unknown): Partial<ContentPlan> | null {
   if (o.active !== undefined) {
     if (typeof o.active !== "boolean") return null;
     out.active = o.active;
+  }
+  if (o.from !== undefined) {
+    // leeg = startweek wissen; anders de maandag van de week van die datum
+    if (o.from === "" || o.from === null) out.from = undefined;
+    else {
+      const ts =
+        typeof o.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.from)
+          ? Date.parse(`${o.from}T12:00:00Z`)
+          : NaN;
+      if (Number.isNaN(ts)) return null;
+      out.from = weekKey(ts);
+    }
   }
   for (const k of ["visual", "video"] as const) {
     if (o[k] === undefined) continue;
@@ -118,6 +132,8 @@ export interface TypeProgress {
 
 export interface WeekProgress {
   week: string; // maandag, YYYY-MM-DD
+  /** false = vóór de startweek van deze klant: telt nog niet mee (doel 0). */
+  started: boolean;
   visual: TypeProgress;
   video: TypeProgress;
   total: { done: number; target: number; missing: number };
@@ -180,18 +196,20 @@ export async function contentProgress(
     out[a.id] = {
       plan,
       weeks: weeks.map((week) => {
+        const started = !plan.from || week >= plan.from;
         const posts = [...(buckets.get(`${a.id}|${week}`)?.values() ?? [])].sort(
           (x, y) => x.when - y.when,
         );
         const n = (kind: PlanPost["kind"], state: PlanPost["state"]) =>
           posts.filter((p) => p.kind === kind && p.state === state).length;
-        const visual = progress(n("visual", "posted"), n("visual", "planned"), plan.visual);
-        const video = progress(n("video", "posted"), n("video", "planned"), plan.video);
-        const target = plan.visual + plan.video;
+        const visual = progress(n("visual", "posted"), n("visual", "planned"), started ? plan.visual : 0);
+        const video = progress(n("video", "posted"), n("video", "planned"), started ? plan.video : 0);
+        const target = visual.target + video.target;
         // extra foto's tellen niet als video en andersom: elk type z'n eigen doel
         const missing = visual.missing + video.missing;
         return {
           week,
+          started,
           visual,
           video,
           total: { done: posts.length, target, missing },
