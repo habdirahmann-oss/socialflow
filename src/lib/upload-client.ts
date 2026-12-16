@@ -1,7 +1,7 @@
 /**
  * Browser-kant van de media-upload:
  * - bestand controleren + type afleiden,
- * - foto's omzetten naar JPEG (max 1440 px breed, kwaliteit 0.9),
+ * - foto's omzetten naar JPEG (max 1440 px breed, kwaliteit 0.95),
  * - video-metadata (duur, breedte, hoogte) uitlezen,
  * - uploaden met voortgang: rechtstreeks naar Vercel Blob (presigned URL)
  *   of, lokaal zonder Blob, naar /api/upload?local=1.
@@ -14,7 +14,7 @@ export const ACCEPT =
   "image/jpeg,image/png,image/heic,video/mp4,video/quicktime";
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 const MAX_IMAGE_WIDTH = 1440;
-const JPEG_QUALITY = 0.9;
+const JPEG_QUALITY = 0.95;
 
 export const ERR_PHOTO_FORMAT =
   "Dit fotoformaat wordt niet ondersteund — exporteer als JPG of PNG";
@@ -109,6 +109,9 @@ async function toJpeg(file: Blob): Promise<{ blob: Blob; width: number; height: 
     // Transparante PNG's: witte achtergrond i.p.v. zwart in JPEG.
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
+    // Standaard verkleint de browser met lage kwaliteit (zachter beeld).
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(decoded.source, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY),
