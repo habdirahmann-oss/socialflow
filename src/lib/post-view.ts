@@ -14,6 +14,7 @@ export function postView(p: ScheduledPost & { source?: "direct" }) {
     accountName: p.accountName,
     scheduledFor: p.scheduledFor,
     mediaUrl: p.mediaUrl,
+    ...(p.mediaUrls?.length ? { mediaUrls: p.mediaUrls } : {}),
     mediaType: p.mediaType,
     thumb: p.thumb,
     subject: p.subject,
