@@ -2,7 +2,8 @@ import { timingSafeEqual } from "crypto";
 
 /**
  * Toegang voor het HAVISIONZ Command Center (CRM): server-naar-server met
- * `Authorization: Bearer <CRM_API_KEY>`. Alleen-lezen routes onder /api/crm/.
+ * `Authorization: Bearer <CRM_API_KEY>`. Routes onder /api/crm/: overzicht lezen en media
+ * uploaden; plaatsen of inplannen kan hier niet mee.
  * Zonder CRM_API_KEY is alles dicht.
  */
 export function checkCrmKey(req: Request): Response | null {
