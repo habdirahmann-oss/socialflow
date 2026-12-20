@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
-import { duePosts, processPost } from "./schedule";
+import { duePosts, listScheduled, processPost } from "./schedule";
+import { enqueueCronAt, qstashConfigured } from "./qstash";
 import { kvSetNX, kvGet, kvDel, kvSet } from "./store";
 import { runDailyTokenHealth } from "./token-health";
 
@@ -15,10 +16,40 @@ const PUBLISH_DEADLINE_MS = 270_000;
 /** Alleen nog de dagelijkse token-run starten als er zoveel tijd over is. */
 const HEALTH_WINDOW_MS = 240_000;
 
+/**
+ * Posts binnen dit venster worden (opnieuw) bij QStash aangemeld. Ruimer dan 24 uur,
+ * zodat de dagelijkse Vercel-cron alleen al genoeg is om elke post op tijd te versturen.
+ */
+const UPCOMING_WINDOW_MS = 26 * 60 * 60_000;
+
 export interface RunResult {
   ranAt: number;
   skipped?: "busy" | "nothing-due";
   processed: { id: string; status?: string; attempts?: number; error?: string }[];
+  /** Aantal posts dat deze run bij QStash is aangemeld voor het exacte tijdstip. */
+  enqueued?: number;
+}
+
+/**
+ * Meldt posts die binnenkort aan de beurt zijn aan bij QStash (één keer per post en
+ * tijdstip). Nodig omdat QStash posts die ver vooruit zijn ingepland bij het inplannen weigert.
+ */
+async function enqueueUpcoming(now: number): Promise<number> {
+  if (!qstashConfigured()) return 0;
+  const soon = (await listScheduled()).filter(
+    (p) =>
+      p.status === "pending" &&
+      p.scheduledFor > now &&
+      p.scheduledFor <= now + UPCOMING_WINDOW_MS,
+  );
+  let n = 0;
+  for (const p of soon) {
+    const marker = `qstash-enqueued:${p.id}:${p.scheduledFor}`;
+    if (!(await kvSetNX(marker, now, 2 * 86_400))) continue;
+    if (await enqueueCronAt(p.scheduledFor)) n++;
+    else await kvDel(marker); // volgende run opnieuw proberen
+  }
+  return n;
 }
 
 /**
@@ -31,9 +62,11 @@ export async function runDuePosts(opts: { onlyIfDue?: boolean } = {}): Promise<R
   if (opts.onlyIfDue && (await duePosts(ranAt)).length === 0) {
     return { ranAt, skipped: "nothing-due", processed: [] };
   }
+  // Vóór de lock: ook als er al een run bezig is, mogen de aanmeldingen door.
+  const enqueued = opts.onlyIfDue ? 0 : await enqueueUpcoming(ranAt).catch(() => 0);
   const token = `${ranAt}-${randomUUID()}`;
   if (!(await kvSetNX(RUN_LOCK, token, RUN_LOCK_TTL_SEC))) {
-    return { ranAt, skipped: "busy", processed: [] };
+    return { ranAt, skipped: "busy", processed: [], enqueued };
   }
 
   const processed: RunResult["processed"] = [];
@@ -56,7 +89,7 @@ export async function runDuePosts(opts: { onlyIfDue?: boolean } = {}): Promise<R
     if (!opts.onlyIfDue && Date.now() - ranAt < HEALTH_WINDOW_MS) {
       tokenHealth = await runDailyTokenHealth().catch(() => null);
     }
-    await kvSet("cron-last-run", { ranAt, processed, tokenHealth }).catch(() => {});
+    await kvSet("cron-last-run", { ranAt, processed, tokenHealth, enqueued }).catch(() => {});
   } finally {
     // Alleen onze eigen lock vrijgeven.
     try {
@@ -66,7 +99,7 @@ export async function runDuePosts(opts: { onlyIfDue?: boolean } = {}): Promise<R
       // lock verloopt vanzelf (TTL)
     }
   }
-  return { ranAt, processed };
+  return { ranAt, processed, enqueued };
 }
 
 async function readLockValue(): Promise<unknown> {

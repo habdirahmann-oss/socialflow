@@ -9,9 +9,13 @@ export function qstashConfigured(): boolean {
   return Boolean(process.env.QSTASH_TOKEN && process.env.CRON_SECRET);
 }
 
-/** Plant één aanroep van /api/cron/publish op `at` (ms). Best effort: fouten worden gelogd. */
-export async function enqueueCronAt(at: number): Promise<void> {
-  if (!qstashConfigured()) return;
+/**
+ * Plant één aanroep van /api/cron/publish op `at` (ms). Best effort: fouten worden gelogd.
+ * Geeft true terug als QStash de aanroep heeft aangenomen. QStash weigert tijdstippen die
+ * te ver weg liggen; die posts meldt enqueueUpcoming (scheduler-run) later opnieuw aan.
+ */
+export async function enqueueCronAt(at: number): Promise<boolean> {
+  if (!qstashConfigured()) return false;
   const base = (process.env.QSTASH_URL || "https://qstash.upstash.io").replace(/\/+$/, "");
   const target = `${APP_URL}/api/cron/publish`;
   try {
@@ -27,7 +31,9 @@ export async function enqueueCronAt(at: number): Promise<void> {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) console.warn(`[qstash] inplannen mislukt: HTTP ${res.status}`);
+    return res.ok;
   } catch (e) {
     console.warn(`[qstash] inplannen mislukt: ${e instanceof Error ? e.message : e}`);
+    return false;
   }
 }
