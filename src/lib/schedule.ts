@@ -7,7 +7,7 @@ import {
 } from "./publish";
 import { normalizeTargets } from "./targets";
 import type { PlacementId } from "./platforms";
-import type { MediaKind } from "./types";
+import type { MediaCover, MediaKind } from "./types";
 
 export type ScheduledStatus =
   | "pending" // wacht op tijdstip (of op een volgende poging)
@@ -26,6 +26,8 @@ export interface ScheduledPost {
   mediaUrls?: string[];
   mediaType?: MediaKind;
   thumb?: string; // kleine preview-url
+  /** Zelfgekozen thumbnail (alleen video). */
+  cover?: MediaCover;
   subject: string;
   targets: PublishTargets;
   captions: PublishCaptions;
@@ -191,6 +193,8 @@ export interface ScheduledPatch {
   scheduledFor?: number;
   captions?: PublishCaptions;
   targets?: PublishTargets;
+  /** null = thumbnail weghalen. */
+  cover?: MediaCover | null;
 }
 
 export type GuardedResult =
@@ -221,6 +225,7 @@ export async function patchScheduled(
     }
     if (patch.captions !== undefined) next.captions = patch.captions;
     if (patch.targets !== undefined) next.targets = patch.targets;
+    if (patch.cover !== undefined) next.cover = patch.cover ?? undefined;
     all[idx] = next;
     return { save: true, result: { kind: "ok", post: next } };
   });
@@ -527,6 +532,7 @@ export async function processPost(
         mediaUrl: post.mediaUrl,
         mediaUrls: post.mediaUrls,
         mediaType: post.mediaType,
+        cover: post.cover,
         targets,
         captions: post.captions,
         dryRun: post.dryRun,

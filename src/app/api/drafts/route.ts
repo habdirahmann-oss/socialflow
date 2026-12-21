@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { requireAuth } from "@/lib/auth";
 import { accountExists } from "@/lib/accounts";
 import { deleteDraft, getDraft, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
-import { isAllowedMediaUrl } from "@/lib/media";
+import { isAllowedMediaUrl, parseCover } from "@/lib/media";
 import { parseCaptions } from "@/lib/post-view";
 import { PLATFORMS, type PlatformId } from "@/lib/platforms";
 
@@ -48,6 +48,12 @@ export async function POST(req: Request) {
       ...(typeof name === "string" ? { name: name.slice(0, 200) } : {}),
     });
   }
+  let cover: Draft["cover"];
+  try {
+    cover = media[0]?.type === "video" ? parseCover(body.cover) : undefined;
+  } catch (e) {
+    return bad(e instanceof Error ? e.message : "Ongeldige thumbnail");
+  }
   const channels = (Array.isArray(body.channels) ? body.channels : []).filter(
     (c): c is PlatformId => PLATFORMS.some((p) => p.id === c),
   );
@@ -59,6 +65,7 @@ export async function POST(req: Request) {
     subject: typeof body.subject === "string" ? body.subject.slice(0, 500) : "",
     tone: typeof body.tone === "string" ? body.tone.slice(0, 40) : undefined,
     media,
+    ...(cover ? { cover } : {}),
     captions: parseCaptions(body.captions ?? {}) ?? {},
     channels,
     createdAt: now,

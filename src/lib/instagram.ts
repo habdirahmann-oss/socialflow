@@ -2,6 +2,7 @@ import { kvGet, kvSet, kvUpdate, withLock } from "./store";
 import { APP_URL } from "./config";
 import { publishIgMedia, publishIgCarousel, type IgPlacement } from "./ig-media";
 import { fetchJson } from "./http";
+import type { MediaCover } from "./types";
 import {
   DAY_MS,
   REFRESH_LOCK,
@@ -300,6 +301,7 @@ export async function postToInstagramDirect(
   caption: string,
   placement: IgPlacement,
   deadline?: number,
+  cover?: MediaCover,
 ): Promise<{ id: string; permalink?: string }> {
   return publishIgMedia({
     base: "https://graph.instagram.com",
@@ -309,6 +311,7 @@ export async function postToInstagramDirect(
     caption,
     placement,
     deadline,
+    cover,
   });
 }
 

@@ -1,6 +1,7 @@
 import { kvGet, kvSet, kvUpdate, withLock } from "./store";
 import { APP_URL } from "./config";
-import { fetchJson, fetchRaw, videoContentType, HttpError } from "./http";
+import { fetchCover, fetchJson, fetchRaw, sleep, videoContentType, HttpError } from "./http";
+import type { MediaCover } from "./types";
 import {
   REFRESH_LOCK,
   errorText,
@@ -305,7 +306,9 @@ export async function postToYouTube(
   title: string,
   description: string,
   placement: YouTubePlacement = "short",
-): Promise<{ id: string; url: string; privacyStatus?: string }> {
+  cover?: MediaCover,
+  deadline: number = Date.now() + 265_000,
+): Promise<{ id: string; url: string; privacyStatus?: string; note?: string }> {
   const src = await fetchRaw(videoUrl, {}, { label: "Video ophalen", timeoutMs: YT_UPLOAD_TIMEOUT_MS });
   const length = Number(src.headers.get("content-length") || "0");
   if (!src.body || !length) throw new Error("Video ophalen: onbekende bestandsgrootte");
@@ -345,6 +348,13 @@ export async function postToYouTube(
     { label: "YouTube-upload", timeoutMs: YT_UPLOAD_TIMEOUT_MS },
   );
   if (!data.id) throw new Error("YouTube-upload: geen video-id ontvangen");
+  // De video staat er al: een mislukte thumbnail is een opmerking, geen fout.
+  const note = cover
+    ? await setYouTubeThumbnail(conn, data.id, cover, deadline).then(
+        () => undefined,
+        thumbnailNote,
+      )
+    : undefined;
   return {
     id: data.id,
     url:
@@ -352,5 +362,50 @@ export async function postToYouTube(
         ? `https://youtube.com/shorts/${data.id}`
         : `https://www.youtube.com/watch?v=${data.id}`,
     privacyStatus: data.status?.privacyStatus,
+    ...(note ? { note } : {}),
   };
+}
+
+function thumbnailNote(e: unknown): string {
+  if (e instanceof HttpError && e.status === 403) {
+    return "thumbnail niet gezet: dit kanaal mag dat nog niet, bevestig het telefoonnummer op youtube.com/verify";
+  }
+  return `thumbnail niet gezet (${errorText(e)})`;
+}
+
+/** Zoveel tijd houden we over voor het instellen van de thumbnail zelf. */
+const THUMB_SET_MS = 30_000;
+/** Langer dan dit wachten we niet tot YouTube de video verwerkt heeft. */
+const THUMB_WAIT_MS = 90_000;
+
+/**
+ * Zet de thumbnail. Bij Shorts blijft hij alleen staan als YouTube de video al
+ * verwerkt heeft, dus daar wachten we eerst op (zolang er tijd is).
+ */
+async function setYouTubeThumbnail(
+  conn: YouTubeConnection,
+  videoId: string,
+  cover: MediaCover,
+  deadline: number,
+): Promise<void> {
+  const headers = { authorization: `Bearer ${conn.accessToken}` };
+  const image = await fetchCover(cover);
+  const until = Math.min(Date.now() + THUMB_WAIT_MS, deadline - THUMB_SET_MS);
+  const qs = new URLSearchParams({ part: "processingDetails", id: videoId });
+  while (Date.now() + 5000 < until) {
+    await sleep(5000);
+    const d = await fetchJson<{
+      items?: { processingDetails?: { processingStatus?: string } }[];
+    }>(`https://www.googleapis.com/youtube/v3/videos?${qs}`, { headers }, {
+      label: "YouTube-verwerking",
+      timeoutMs: 10_000,
+    }).catch(() => null);
+    const status = d?.items?.[0]?.processingDetails?.processingStatus;
+    if (status && status !== "processing") break;
+  }
+  await fetchJson(
+    `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?${new URLSearchParams({ videoId })}`,
+    { method: "POST", headers: { ...headers, "content-type": "image/jpeg" }, body: image },
+    { label: "YouTube-thumbnail", timeoutMs: 25_000 },
+  );
 }

@@ -4,11 +4,20 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
+import CoverPicker from "../_components/CoverPicker";
 import PlatformBadge from "@/components/PlatformBadge";
 import { PLATFORM_MAP, type PlatformId } from "@/lib/platforms";
 import { postJson } from "@/lib/client-fetch";
 import type { PostView } from "@/lib/post-view";
+import type { MediaCover } from "@/lib/types";
 import Calendar from "./Calendar";
+
+/** Wat 'Bewerken' opslaat; `cover` alleen als de thumbnail gewijzigd is. */
+interface EditPatch {
+  scheduledFor: number;
+  captions: PostView["captions"];
+  cover?: MediaCover | null;
+}
 
 /** Concept zoals /api/drafts het teruggeeft (alleen wat de lijst toont). */
 interface DraftLite {
@@ -16,6 +25,7 @@ interface DraftLite {
   accountId: string;
   subject: string;
   media: { url: string; type: "image" | "video" }[];
+  cover?: MediaCover;
   channels: string[];
   updatedAt: number;
 }
@@ -362,7 +372,7 @@ function Planning() {
 
   const saveEdit = async (
     p: PostView,
-    patch: { scheduledFor: number; captions: PostView["captions"] },
+    patch: EditPatch,
   ): Promise<boolean> => {
     setBusy(p.id);
     try {
@@ -478,9 +488,9 @@ function Planning() {
               {drafts.map((d) => (
                 <div key={d.id} className="card flex items-center gap-3 p-3">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-surface-2">
-                    {d.media[0]?.type === "image" ? (
+                    {d.media[0]?.type === "image" || d.cover ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={d.media[0].url} alt="" className="h-full w-full object-cover" />
+                      <img src={d.cover?.url ?? d.media[0].url} alt="" className="h-full w-full object-cover" />
                     ) : d.media[0] ? (
                       <video src={d.media[0].url} className="h-full w-full object-cover" muted />
                     ) : (
@@ -678,7 +688,7 @@ function Thumb({ post }: { post: PostView }) {
   const url = post.mediaUrl && /^(https?:|\/)/.test(post.mediaUrl) ? post.mediaUrl : undefined;
   return (
     <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-black">
-      {post.mediaType === "video" && url ? (
+      {post.mediaType === "video" && url && !post.thumb ? (
         <video
           src={url}
           className="h-full w-full object-cover"
@@ -686,7 +696,7 @@ function Thumb({ post }: { post: PostView }) {
           playsInline
           preload="metadata"
         />
-      ) : post.mediaType === "image" && (post.thumb || url) ? (
+      ) : post.thumb || (post.mediaType === "image" && url) ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={post.thumb || url} alt="" className="h-full w-full object-cover" />
       ) : (
@@ -719,7 +729,7 @@ function PostCard({
   onCancel: () => void;
   onPostNow: () => void;
   onRetry: () => void;
-  onSave: (patch: { scheduledFor: number; captions: PostView["captions"] }) => Promise<boolean>;
+  onSave: (patch: EditPatch) => Promise<boolean>;
 }) {
   const isScheduled = p.source !== "direct";
   const isQueue = isScheduled && (p.status === "pending" || p.status === "processing");
@@ -813,6 +823,11 @@ function PostCard({
                 <ActionBtn onClick={onEdit} disabled={busy}>
                   {editing ? "Sluiten" : "Bewerken"}
                 </ActionBtn>
+                {p.mediaType === "video" && !editing && (
+                  <ActionBtn onClick={onEdit} disabled={busy}>
+                    {p.cover ? "Thumbnail wijzigen" : "Thumbnail kiezen"}
+                  </ActionBtn>
+                )}
                 <ActionBtn onClick={onPostNow} disabled={busy}>
                   Nu posten
                 </ActionBtn>
@@ -878,7 +893,7 @@ function EditForm({
   post: PostView;
   now: number;
   busy: boolean;
-  onSave: (patch: { scheduledFor: number; captions: PostView["captions"] }) => Promise<boolean>;
+  onSave: (patch: EditPatch) => Promise<boolean>;
 }) {
   const channels = channelsOf(post);
   const [when, setWhen] = useState(() => toLocalInput(post.scheduledFor));
@@ -906,6 +921,8 @@ function EditForm({
     ),
   );
   const [error, setError] = useState<string | null>(null);
+  const [cover, setCover] = useState<MediaCover | null>(post.cover ?? null);
+  const [coverBusy, setCoverBusy] = useState(false);
 
   const update = (c: string, patch: Partial<Caption>) =>
     setDrafts((d) => ({ ...d, [c]: { ...d[c], ...patch } }));
@@ -924,6 +941,8 @@ function EditForm({
     const captions: Record<string, Caption> = { ...(post.captions as Record<string, Caption>) };
     for (const c of channels) {
       captions[c] = {
+        // Eerst de bestaande caption: daar zitten ook de TikTok-keuzes in.
+        ...captions[c],
         ...drafts[c],
         hashtags: (tagText[c] || "")
           .split(/[\s,]+/)
@@ -931,7 +950,11 @@ function EditForm({
           .filter(Boolean),
       };
     }
-    await onSave({ scheduledFor: ts, captions: captions as PostView["captions"] });
+    await onSave({
+      scheduledFor: ts,
+      captions: captions as PostView["captions"],
+      ...(cover?.url !== post.cover?.url ? { cover } : {}),
+    });
   };
 
   return (
@@ -946,6 +969,18 @@ function EditForm({
           className="w-fit rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-foreground"
         />
       </label>
+      {post.mediaType === "video" && post.mediaUrl && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium">Thumbnail</span>
+          <CoverPicker
+            key={post.mediaUrl}
+            src={post.mediaUrl}
+            cover={cover}
+            onChange={setCover}
+            onBusy={setCoverBusy}
+          />
+        </div>
+      )}
       {channels.map((c) => (
         <div key={c} className="flex flex-col gap-1.5">
           <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -979,7 +1014,7 @@ function EditForm({
       <div>
         <button
           onClick={submit}
-          disabled={busy}
+          disabled={busy || coverBusy}
           className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand/90 disabled:opacity-60"
         >
           {busy ? "Opslaan…" : "Opslaan"}

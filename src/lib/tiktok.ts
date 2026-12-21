@@ -355,6 +355,8 @@ export async function postToTikTok(
   videoUrl: string,
   caption: string,
   settings?: unknown,
+  /** Tijdstip (ms) van het coverbeeld; een eigen afbeelding kan hier niet. */
+  coverMs?: number,
 ): Promise<{ id: string; draft?: boolean }> {
   // 1. video ophalen (uit onze eigen opslag)
   const { buffer: video, contentType } = await downloadBuffer(videoUrl, {
@@ -387,7 +389,11 @@ export async function postToTikTok(
         method: "POST",
         headers,
         body: JSON.stringify({
-          post_info: { title: caption.slice(0, 2200), ...postInfo },
+          post_info: {
+            title: caption.slice(0, 2200),
+            ...postInfo,
+            ...(coverMs !== undefined ? { video_cover_timestamp_ms: coverMs } : {}),
+          },
           source_info: sourceInfo,
         }),
       },

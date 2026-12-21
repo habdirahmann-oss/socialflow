@@ -9,6 +9,8 @@
 import { kvGet, kvSet, kvUpdate, withLock } from "./store";
 import { APP_URL } from "./config";
 import { fetchJson, sleep } from "./http";
+import { appMediaUrl } from "./media";
+import type { MediaCover } from "./types";
 import {
   REFRESH_LOCK,
   errorText,
@@ -250,10 +252,22 @@ export async function ttbPublishVideo(
   videoUrl: string,
   caption: string,
   settings?: unknown,
+  cover?: MediaCover,
 ): Promise<{ id: string }> {
   const data = await call<{ share_id?: string }>(
     "/business/video/publish/",
-    { business_id: conn.openId, video_url: videoUrl, post_info: postInfo(caption, settings, "video") },
+    {
+      business_id: conn.openId,
+      video_url: videoUrl,
+      // Eigen afbeelding: TikTok haalt hem op van ons geverifieerde domein.
+      ...(cover && cover.offsetMs === undefined
+        ? { custom_thumbnail_url: appMediaUrl(cover.url) }
+        : {}),
+      post_info: {
+        ...postInfo(caption, settings, "video"),
+        ...(cover?.offsetMs !== undefined ? { thumbnail_offset: cover.offsetMs } : {}),
+      },
+    },
     "TikTok-video publiceren",
     conn.accessToken,
   );

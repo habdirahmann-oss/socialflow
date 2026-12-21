@@ -16,7 +16,9 @@ export function postView(p: ScheduledPost & { source?: "direct" }) {
     mediaUrl: p.mediaUrl,
     ...(p.mediaUrls?.length ? { mediaUrls: p.mediaUrls } : {}),
     mediaType: p.mediaType,
-    thumb: p.thumb,
+    // Video met eigen thumbnail: die tonen we ook in de lijsten.
+    thumb: p.cover?.url ?? p.thumb,
+    ...(p.cover ? { cover: p.cover } : {}),
     subject: p.subject,
     targets: p.targets,
     captions: p.captions,

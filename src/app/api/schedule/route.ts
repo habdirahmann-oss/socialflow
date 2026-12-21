@@ -12,6 +12,7 @@ import {
 } from "@/lib/schedule";
 import { historyReferencesMedia } from "@/lib/history";
 import { resolveMediaInput, type MediaInput } from "@/lib/publish";
+import { parseCover } from "@/lib/media";
 import { normalizeTargets, countTargets } from "@/lib/targets";
 import { accountExists } from "@/lib/accounts";
 import { requireAuth } from "@/lib/auth";
@@ -30,6 +31,8 @@ interface ScheduleBody {
   scheduledFor?: unknown;
   /** Bij voorkeur { url, type } (directe upload); { dataUrl, type } blijft als fallback. */
   media?: MediaInput | MediaInput[] | null;
+  /** Zelfgekozen thumbnail bij een video: { url, offsetMs? }. */
+  cover?: unknown;
   subject?: unknown;
   targets?: unknown;
   captions?: unknown;
@@ -121,8 +124,10 @@ export async function POST(req: Request) {
   const captions = parseCaptions(body.captions) ?? {};
 
   let media: Awaited<ReturnType<typeof resolveMediaInput>>;
+  let cover: ReturnType<typeof parseCover>;
   try {
     media = await resolveMediaInput(body.media, body.dryRun === true);
+    cover = media?.type === "video" ? parseCover(body.cover) : undefined;
   } catch (e) {
     return bad(e instanceof Error ? e.message : "Media opslaan mislukt");
   }
@@ -148,7 +153,8 @@ export async function POST(req: Request) {
     mediaUrl,
     mediaType: media?.type,
     ...(media?.urls ? { mediaUrls: media.urls } : {}),
-    // Alleen foto's krijgen een thumb; video's toont de lijst als <video>.
+    ...(cover ? { cover } : {}),
+    // Alleen foto's krijgen een thumb; een video toont zijn cover of <video>.
     thumb: media?.type === "image" && /^https?:/.test(media.url) ? media.url : undefined,
     subject:
       typeof body.subject === "string" && body.subject
@@ -188,7 +194,7 @@ function checkScheduledFor(v: unknown, now: number): string | null {
 }
 
 /**
- * PATCH /api/schedule?id=  {scheduledFor?, captions?, targets?}
+ * PATCH /api/schedule?id=  {scheduledFor?, captions?, targets?, cover?}
  * Alleen zolang de post 'pending' is; bezig of afgerond → 409.
  */
 export async function PATCH(req: Request) {
@@ -235,6 +241,18 @@ export async function PATCH(req: Request) {
     }
     patch.targets = norm.targets;
   }
+  let oldCover: string | undefined;
+  if (body.cover !== undefined) {
+    const current = await getScheduled(id);
+    if (!current) return NextResponse.json({ error: "Post niet gevonden" }, { status: 404 });
+    if (current.mediaType !== "video") return bad("Een thumbnail kan alleen bij een video");
+    try {
+      patch.cover = parseCover(body.cover) ?? null;
+    } catch (e) {
+      return bad(e instanceof Error ? e.message : "Ongeldige thumbnail");
+    }
+    if (current.cover?.url !== patch.cover?.url) oldCover = current.cover?.url;
+  }
   if (Object.keys(patch).length === 0) return bad("Niets om aan te passen");
 
   try {
@@ -255,6 +273,7 @@ export async function PATCH(req: Request) {
       );
     }
     if (patch.scheduledFor !== undefined) await enqueueCronAt(patch.scheduledFor);
+    await cleanupMedia(oldCover); // vervangen thumbnail opruimen
     return NextResponse.json({ ok: true, post: postView(res.post) });
   } catch (e) {
     return NextResponse.json(
@@ -285,7 +304,9 @@ async function cleanupMedia(mediaUrl: string | undefined): Promise<boolean> {
   if (!mediaUrl || !isBlobUrl(mediaUrl)) return false;
   try {
     const stillUsed =
-      (await listScheduled()).some((p) => p.mediaUrl === mediaUrl) ||
+      (await listScheduled()).some(
+        (p) => p.mediaUrl === mediaUrl || p.cover?.url === mediaUrl,
+      ) ||
       (await historyReferencesMedia(mediaUrl));
     if (stillUsed) return false;
     await del(mediaUrl);
@@ -314,6 +335,7 @@ export async function DELETE(req: Request) {
     }
     const mediaDeleted =
       result === "removed" ? await cleanupMedia(post?.mediaUrl) : false;
+    if (result === "removed") await cleanupMedia(post?.cover?.url);
     return NextResponse.json({ ok: true, removed: result === "removed", mediaDeleted });
   } catch (e) {
     return NextResponse.json(

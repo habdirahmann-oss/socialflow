@@ -34,7 +34,7 @@ export function MiniPost({
   return (
     <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-2/40 p-2">
       <div className="h-9 w-9 shrink-0 overflow-hidden rounded-md bg-black">
-        {p.mediaType === "video" && url ? (
+        {p.mediaType === "video" && url && !p.thumb ? (
           <video
             src={url}
             className="h-full w-full object-cover"
@@ -42,7 +42,7 @@ export function MiniPost({
             playsInline
             preload="metadata"
           />
-        ) : p.mediaType === "image" && (p.thumb || url) ? (
+        ) : p.thumb || (p.mediaType === "image" && url) ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={p.thumb || url} alt="" className="h-full w-full object-cover" />
         ) : (

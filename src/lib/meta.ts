@@ -1,7 +1,8 @@
 import { kvGet, kvUpdate } from "./store";
 import { APP_URL } from "./config";
 import { publishIgMedia, publishIgCarousel, type IgPlacement } from "./ig-media";
-import { fetchJson, fetchRaw, MEDIA_TIMEOUT_MS } from "./http";
+import { fetchCover, fetchJson, fetchRaw, HttpError, MEDIA_TIMEOUT_MS } from "./http";
+import type { MediaCover } from "./types";
 import {
   DAY_MS,
   errorText,
@@ -448,22 +449,38 @@ export async function postToFacebookPage(
   page: MetaPage,
   message: string,
   media?: { url: string; kind: "image" | "video" },
-): Promise<{ id: string; url: string }> {
+  cover?: MediaCover,
+): Promise<{ id: string; url: string; note?: string }> {
   let data: { id?: string; post_id?: string };
+  let note: string | undefined;
   if (media?.kind === "video") {
     // Video → /videos met file_url (Facebook haalt de video zelf op)
-    data = await fetchJson(
-      graphUrl(`/${page.id}/videos`),
-      {
-        method: "POST",
-        body: new URLSearchParams({
-          access_token: page.accessToken,
-          file_url: media.url,
-          description: message,
-        }),
-      },
-      { label: "Facebook-video", timeoutMs: MEDIA_TIMEOUT_MS },
-    );
+    const send = (thumb?: Blob) => {
+      // Een bestand meesturen kan alleen als multipart.
+      const body = thumb ? new FormData() : new URLSearchParams();
+      body.set("access_token", page.accessToken);
+      body.set("file_url", media.url);
+      body.set("description", message);
+      if (thumb) (body as FormData).set("thumb", thumb, "thumbnail.jpg");
+      return fetchJson<{ id?: string; post_id?: string }>(
+        graphUrl(`/${page.id}/videos`),
+        { method: "POST", body },
+        { label: "Facebook-video", timeoutMs: MEDIA_TIMEOUT_MS },
+      );
+    };
+    let thumb: Blob | undefined;
+    if (cover) {
+      thumb = await fetchCover(cover).catch(() => undefined);
+      if (!thumb) note = "thumbnail niet gezet: afbeelding niet bereikbaar";
+    }
+    try {
+      data = await send(thumb);
+    } catch (e) {
+      // Fout 100 = aanvraag geweigerd, er is niets geplaatst: dan zonder thumbnail.
+      if (!thumb || !(e instanceof HttpError) || e.code !== 100) throw e;
+      data = await send();
+      note = "thumbnail geweigerd door Facebook, video is zonder geplaatst";
+    }
   } else {
     // Foto of tekst
     const endpoint = media?.url
@@ -487,6 +504,7 @@ export async function postToFacebookPage(
   return {
     id: data.id || postId,
     url: `https://www.facebook.com/${postId}`,
+    ...(note ? { note } : {}),
   };
 }
 
@@ -616,6 +634,7 @@ export async function postToInstagram(
   caption: string,
   placement: IgPlacement,
   deadline?: number,
+  cover?: MediaCover,
 ): Promise<{ id: string; permalink?: string }> {
   return publishIgMedia({
     base: `https://graph.facebook.com/${META.graph}`,
@@ -625,6 +644,7 @@ export async function postToInstagram(
     caption,
     placement,
     deadline,
+    cover,
   });
 }
 

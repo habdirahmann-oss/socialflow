@@ -12,6 +12,7 @@ import type {
   CaptionRequest,
   CaptionResponse,
   CaptionResult,
+  MediaCover,
   MediaKind,
   PlacementsByPlatform,
   PlatformCaption,
@@ -52,6 +53,7 @@ import {
   Switch,
 } from "./_components/ui";
 import AppShell from "@/components/AppShell";
+import CoverPicker from "./_components/CoverPicker";
 import { CaptionEditor, PhonePreview } from "./_components/previews";
 import { ConfirmModal, type ModalMode, type ModalState } from "./_components/ConfirmModal";
 import { ResultPanel, type ResultPanelState, type TikTokKit } from "./_components/ResultPanel";
@@ -111,6 +113,7 @@ const MAX_SLIDES = 10;
 
 interface PostPayload {
   media: { url: string; type: MediaKind } | { url: string; type: MediaKind }[] | null;
+  cover: MediaCover | null;
   captions: Partial<Record<PlatformId, PlatformCaption>>;
   subject: string;
 }
@@ -119,6 +122,9 @@ interface PostPayload {
 
 export default function Page() {
   const [media, setMedia] = useState<MediaItem | null>(null);
+  /** Zelfgekozen thumbnail (alleen video). */
+  const [cover, setCover] = useState<MediaCover | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
   const [subject, setSubject] = useState("");
   const [tone, setTone] = useState<string>(TONES[0]);
   const [captions, setCaptions] = useState<Partial<CaptionResult>>({});
@@ -311,6 +317,9 @@ export default function Page() {
     if (previewRef.current) URL.revokeObjectURL(previewRef.current);
     previewRef.current = null;
     preparedRef.current = null;
+    // Een thumbnail hoort bij één video.
+    setCover(null);
+    setCoverBusy(false);
   };
 
   // opruimen bij verlaten van de pagina
@@ -510,7 +519,7 @@ export default function Page() {
   /** Huidige post bewaren als concept (media moet al geüpload zijn). */
   const saveDraft = async () => {
     if (!accountIdRef.current) return;
-    if (mediaUploading) return showToast("Wacht tot de upload klaar is");
+    if (mediaUploading || coverBusy) return showToast("Wacht tot de upload klaar is");
     setSavingDraft(true);
     try {
       const mediaList = [
@@ -527,6 +536,7 @@ export default function Page() {
           subject,
           tone,
           media: mediaList,
+          cover: media?.type === "video" ? cover : null,
           captions: buildCaptions(),
           channels: Array.from(selectedRef.current),
         },
@@ -550,6 +560,7 @@ export default function Page() {
           subject: string;
           tone?: string;
           media: { url: string; type: MediaKind; name?: string }[];
+          cover?: MediaCover;
           captions: Partial<Record<PlatformId, PlatformCaption>>;
           channels: PlatformId[];
         };
@@ -568,6 +579,7 @@ export default function Page() {
           progress: 100,
           error: null,
         });
+        setCover(d.cover ?? null);
         setSlides(
           rest.map((m) => ({
             key: ++slideSeq.current,
@@ -840,6 +852,7 @@ export default function Page() {
     missing.push(`caption voor ${noCaption.map((p) => p.name).join(", ")}`);
   }
   if (mediaUploading) missing.push(`upload loopt nog (${media?.progress ?? 0}%)`);
+  if (coverBusy) missing.push("thumbnail wordt nog opgeslagen");
   if (mediaFailed) missing.push("upload mislukt — klik op 'Opnieuw'");
   if (isLater && !scheduleAt) missing.push("kies datum en tijd");
   const canPublish = missing.length === 0;
@@ -874,6 +887,7 @@ export default function Page() {
       const data = await postJson<PublishResponse>("/api/publish", {
         accountId: st.accountId,
         media: payload?.media ?? null,
+        cover: payload?.cover ?? null,
         targets: st.targets,
         captions: payload?.captions ?? {},
         subject: payload?.subject ?? "",
@@ -912,7 +926,12 @@ export default function Page() {
       scheduledFor = ts;
     }
     const { targets, dropped } = buildTargets();
-    payloadRef.current = { media: mediaPayload(), captions: buildCaptions(), subject };
+    payloadRef.current = {
+      media: mediaPayload(),
+      cover: media?.type === "video" ? cover : null,
+      captions: buildCaptions(),
+      subject,
+    };
     const st: ModalState = {
       mode,
       accountId,
@@ -938,7 +957,12 @@ export default function Page() {
     if (!st || st.mode === "test" || st.phase !== "ready" || !st.dry) return;
     const passing = targetsFromResults(st.dry.results);
     if (countTargets(passing) === 0) return;
-    const payload = payloadRef.current ?? { media: null, captions: {}, subject: "" };
+    const payload = payloadRef.current ?? {
+      media: null,
+      cover: null,
+      captions: {},
+      subject: "",
+    };
     setModal({ ...st, phase: "submitting", submitError: undefined });
 
     /* ---------- Inplannen (alleen geslaagde targets) ---------- */
@@ -950,6 +974,7 @@ export default function Page() {
           accountName: st.accountName,
           scheduledFor: st.scheduledFor,
           media: payload.media,
+          cover: payload.cover,
           subject: payload.subject,
           targets: passing,
           captions: payload.captions,
@@ -981,6 +1006,7 @@ export default function Page() {
       const data = await postJson<PublishResponse>("/api/publish", {
         accountId: st.accountId,
         media: payload.media,
+        cover: payload.cover,
         targets: passing,
         captions: payload.captions,
         subject: payload.subject,
@@ -1249,6 +1275,20 @@ export default function Page() {
                       </div>
                     )}
                   </div>
+                </div>
+              )}
+              {media?.type === "video" && (
+                <div className="mt-4 border-t border-border pt-4">
+                  <p className="mb-2 text-xs font-medium">
+                    Thumbnail <span className="font-normal text-muted">optioneel</span>
+                  </p>
+                  <CoverPicker
+                    key={media.previewUrl}
+                    src={media.previewUrl}
+                    cover={cover}
+                    onChange={setCover}
+                    onBusy={setCoverBusy}
+                  />
                 </div>
               )}
               {media?.type === "image" && (

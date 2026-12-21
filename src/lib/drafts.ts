@@ -1,5 +1,5 @@
 import { kvGet, kvUpdate } from "./store";
-import type { MediaKind, PlatformCaption } from "./types";
+import type { MediaCover, MediaKind, PlatformCaption } from "./types";
 import type { PlatformId } from "./platforms";
 
 /** Bewaarde, nog niet geplaatste post (concept). Media staat al online (Blob). */
@@ -10,6 +10,7 @@ export interface Draft {
   tone?: string;
   /** Slide 1 (of de video) + eventuele extra carrousel-foto's. */
   media: { url: string; type: MediaKind; name?: string }[];
+  cover?: MediaCover;
   captions: Partial<Record<PlatformId, PlatformCaption>>;
   /** Gekozen kanalen. */
   channels: PlatformId[];

@@ -4,6 +4,7 @@
  * (graph.instagram.com). Ondersteunt foto's én video's, op feed/reel of story.
  */
 import { fetchJson, sleep, HttpError } from "./http";
+import type { MediaCover } from "./types";
 
 export interface IgMedia {
   url: string; // PUBLIEKE url (Blob)
@@ -33,10 +34,12 @@ export async function publishIgMedia(opts: {
   media: IgMedia;
   caption: string;
   placement: IgPlacement;
+  /** Thumbnail van een reel (stories hebben er geen). */
+  cover?: MediaCover;
   /** Uiterste tijdstip (epoch ms) waarop alles klaar moet zijn (function-timeout). */
   deadline?: number;
 }): Promise<{ id: string; permalink?: string }> {
-  const { base, igId, token, media, caption, placement, deadline } = opts;
+  const { base, igId, token, media, caption, placement, cover, deadline } = opts;
   const isStory = placement === "story";
   const isVideo = media.kind === "video";
 
@@ -47,6 +50,12 @@ export async function publishIgMedia(opts: {
   // media_type: story = STORIES, video (feed/reel) = REELS, foto-feed = (geen)
   if (isStory) createBody.set("media_type", "STORIES");
   else if (isVideo) createBody.set("media_type", "REELS");
+
+  // Reel: beeld uit de video → tijdstip, eigen afbeelding → cover_url.
+  if (cover && isVideo && !isStory) {
+    if (cover.offsetMs !== undefined) createBody.set("thumb_offset", String(cover.offsetMs));
+    else createBody.set("cover_url", cover.url);
+  }
 
   // caption hoort niet bij stories
   if (!isStory) createBody.set("caption", caption);

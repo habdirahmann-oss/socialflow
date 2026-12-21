@@ -10,6 +10,16 @@ import type { TikTokPostSettings } from "./tiktok-settings";
 /** Soort media van een post. */
 export type MediaKind = "image" | "video";
 
+/**
+ * Zelfgekozen thumbnail van een video: een beeld uit de video (met `offsetMs`)
+ * of een eigen afbeelding (zonder). Altijd een JPEG in onze eigen opslag.
+ */
+export interface MediaCover {
+  url: string;
+  /** Tijdstip in de video (ms); alleen bij een beeld uit de video zelf. */
+  offsetMs?: number;
+}
+
 /* ---------------- Captions ---------------- */
 
 export interface PlatformCaption {

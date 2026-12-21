@@ -123,6 +123,78 @@ async function toJpeg(file: Blob): Promise<{ blob: Blob; width: number; height: 
   }
 }
 
+/** Langste zijde van een thumbnail (TikTok: max. 1080x1920 of 1920x1080). */
+const COVER_MAX_SIDE = 1920;
+const COVER_SHORT_SIDE = 1080;
+
+/** Tekent `source` als JPEG, bijgesneden (midden) op `ratio` = breedte / hoogte. */
+async function drawCover(
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  ratio: number,
+): Promise<Blob> {
+  const cropW = Math.min(width, height * ratio);
+  const cropH = cropW / ratio;
+  const scale = Math.min(
+    1,
+    COVER_MAX_SIDE / Math.max(cropW, cropH),
+    COVER_SHORT_SIDE / Math.min(cropW, cropH),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(cropW * scale));
+  canvas.height = Math.max(1, Math.round(cropH * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("beeld maken lukt niet in deze browser");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    source,
+    (width - cropW) / 2,
+    (height - cropH) / 2,
+    cropW,
+    cropH,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY),
+  );
+  if (!blob) throw new Error("beeld maken lukt niet in deze browser");
+  return blob;
+}
+
+/** Het beeld waar de video nu op staat, als JPEG. */
+export function captureFrame(v: HTMLVideoElement): Promise<Blob> {
+  return drawCover(v, v.videoWidth, v.videoHeight, v.videoWidth / v.videoHeight);
+}
+
+/** Eigen afbeelding als thumbnail: bijgesneden op de verhouding van de video. */
+export async function prepareCoverImage(file: File, ratio: number): Promise<Blob> {
+  if (!inferMime(file).startsWith("image/")) throw new Error(ERR_PHOTO_FORMAT);
+  let decoded;
+  try {
+    decoded = await decodeImage(file);
+  } catch {
+    throw new Error(ERR_PHOTO_FORMAT);
+  }
+  try {
+    const { source, width, height } = decoded;
+    // Kleinste zijde ná bijsnijden: TikTok weigert alles onder 360 px.
+    const cropW = Math.min(width, height * ratio);
+    if (Math.min(cropW, cropW / ratio) < 360) {
+      throw new Error("deze afbeelding is te klein (minstens 360 pixels breed en hoog)");
+    }
+    return await drawCover(source, width, height, ratio);
+  } finally {
+    decoded.close();
+  }
+}
+
 /** Lees duur/breedte/hoogte uit een verborgen <video>. Faalt nooit hard. */
 function readVideoMeta(
   url: string,

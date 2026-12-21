@@ -203,6 +203,12 @@ export async function downloadBuffer(
   }
 }
 
+/** Haalt een thumbnail (JPEG) op om als bestand mee te sturen. */
+export async function fetchCover(cover: { url: string }): Promise<Blob> {
+  const res = await fetchRaw(cover.url, {}, { label: "Thumbnail ophalen", timeoutMs: 20_000 });
+  return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
+}
+
 /** Content-type van een video: uit de header, anders afgeleid van de extensie. */
 export function videoContentType(header: string | null, url: string): string {
   const h = (header || "").split(";")[0].trim().toLowerCase();

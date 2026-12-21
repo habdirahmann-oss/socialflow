@@ -3,6 +3,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { put } from "@vercel/blob";
 import { APP_URL } from "./config";
+import type { MediaCover } from "./types";
 
 const MEDIA_DIR = path.join(process.cwd(), ".data", "media");
 
@@ -94,6 +95,23 @@ export function isAllowedMediaUrl(u: unknown): u is string {
       url.pathname.slice(app.pathname.replace(/\/+$/, "").length),
     )
   );
+}
+
+/**
+ * Thumbnail uit een request: leeg → undefined, ongeldig → Error (→ 400).
+ * Alleen JPEG, want Instagram accepteert niets anders als cover.
+ */
+export function parseCover(v: unknown): MediaCover | undefined {
+  if (v === undefined || v === null) return undefined;
+  const { url, offsetMs } = (typeof v === "object" ? v : {}) as Record<string, unknown>;
+  if (!isAllowedMediaUrl(url) || !new URL(url).pathname.endsWith(".jpg")) {
+    throw new Error("Ongeldige thumbnail");
+  }
+  if (offsetMs === undefined || offsetMs === null) return { url };
+  if (typeof offsetMs !== "number" || !Number.isFinite(offsetMs) || offsetMs < 0) {
+    throw new Error("Ongeldig tijdstip voor de thumbnail");
+  }
+  return { url, offsetMs: Math.round(offsetMs) };
 }
 
 function parseDataUrl(dataUrl: string): { mime: string; buffer: Buffer } {

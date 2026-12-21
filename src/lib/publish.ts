@@ -39,7 +39,7 @@ import {
   type PublishTargets,
 } from "./targets";
 import type { PlatformId } from "./platforms";
-import type { MediaKind, PlatformCaption } from "./types";
+import type { MediaCover, MediaKind, PlatformCaption } from "./types";
 
 export { fullText, normalizeTargets };
 export type { DroppedTarget, PublishTargets };
@@ -145,6 +145,10 @@ export const NOT_STARTED_ERROR =
 const TIKTOK_DRAFT_NOTE =
   "als concept in je TikTok-inbox gezet — open TikTok en tik op Plaatsen";
 
+/** Een eigen afbeelding als cover kan alleen via de zakelijke TikTok-koppeling. */
+const TIKTOK_COVER_NOTE =
+  "zonder eigen thumbnail: dat kan alleen met een zakelijke TikTok-koppeling";
+
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "mislukt");
 
 /**
@@ -163,6 +167,8 @@ export async function publishForAccount(opts: {
   mediaType?: MediaKind;
   /** Carrousel: alle foto-URL's op volgorde (mediaUrl = de eerste). */
   mediaUrls?: string[];
+  /** Zelfgekozen thumbnail (alleen video). */
+  cover?: MediaCover;
   targets: PublishTargets;
   captions: PublishCaptions;
   dryRun?: boolean;
@@ -188,6 +194,7 @@ export async function publishForAccount(opts: {
   const images =
     kind === "image" ? (opts.mediaUrls?.length ? opts.mediaUrls : [mediaUrl!]) : [];
   const carousel = images.length > 1;
+  const cover = kind === "video" ? opts.cover : undefined;
 
   const { targets, dropped } = normalizeTargets(opts.targets, kind);
 
@@ -348,12 +355,12 @@ export async function publishForAccount(opts: {
           );
           return { id: r.id };
         }
-        const r = await viaMeta(() =>
+        const r = await viaMeta<{ id: string; url: string; note?: string }>(() =>
           carousel
             ? postAlbumToFacebookPage(page!, fullText(captions.facebook), images)
-            : postToFacebookPage(page!, fullText(captions.facebook), media),
+            : postToFacebookPage(page!, fullText(captions.facebook), media, cover),
         );
-        return { id: r.id, url: r.url };
+        return { id: r.id, url: r.url, note: r.note };
       },
     ),
 
@@ -392,8 +399,8 @@ export async function publishForAccount(opts: {
         // Story bij een carrousel: de eerste foto.
         const item = carousel ? { url: images[0], kind: "image" as const } : media!;
         const r = await igWithFallback(
-          () => postToInstagramDirect(igConn!, item, caption, plc, deadline),
-          () => postToInstagram(igId!, page!.accessToken, item, caption, plc, deadline),
+          () => postToInstagramDirect(igConn!, item, caption, plc, deadline, cover),
+          () => postToInstagram(igId!, page!.accessToken, item, caption, plc, deadline, cover),
         );
         return { id: r.id, url: r.permalink };
       },
@@ -432,7 +439,7 @@ export async function publishForAccount(opts: {
                   captions.tiktok?.title,
                   settings,
                 )
-              : await ttbPublishVideo(ttbConn!, appMediaUrl(media!.url), caption, settings);
+              : await ttbPublishVideo(ttbConn!, appMediaUrl(media!.url), caption, settings, cover);
           return { id: r.id };
         }
         if (media!.kind === "image") {
@@ -451,8 +458,13 @@ export async function publishForAccount(opts: {
           media!.url,
           fullText(captions.tiktok),
           captions.tiktok?.tiktok,
+          cover?.offsetMs,
         );
-        return { id: r.id, note: r.draft ? TIKTOK_DRAFT_NOTE : undefined };
+        const ownImage = cover && cover.offsetMs === undefined;
+        return {
+          id: r.id,
+          note: r.draft ? TIKTOK_DRAFT_NOTE : ownImage ? TIKTOK_COVER_NOTE : undefined,
+        };
       },
     ),
 
@@ -475,14 +487,21 @@ export async function publishForAccount(opts: {
           c?.title || c?.caption?.slice(0, 90) || "Nieuwe video",
           fullText(c),
           placement === "short" ? "short" : "video",
+          cover,
+          deadline,
         );
         return {
           id: r.id,
           url: r.url,
           note:
-            r.privacyStatus === "private"
-              ? "privé gezet door YouTube (project niet geverifieerd)"
-              : undefined,
+            [
+              r.privacyStatus === "private"
+                ? "privé gezet door YouTube (project niet geverifieerd)"
+                : "",
+              r.note ?? "",
+            ]
+              .filter(Boolean)
+              .join("; ") || undefined,
         };
       },
     ),

@@ -1,4 +1,4 @@
-import type { MediaKind } from "./types";
+import type { MediaCover, MediaKind } from "./types";
 import { kvGet, kvSet, withLock } from "./store";
 import {
   publishForAccount,
@@ -188,6 +188,7 @@ async function publishRemaining(
       mediaUrl: e.mediaUrl,
       mediaType: e.mediaType,
       mediaUrls: e.mediaUrls,
+      cover: e.cover,
       targets,
       captions: e.captions,
       dryRun: e.dryRun,
@@ -221,6 +222,7 @@ export interface DirectPublishInput {
   mediaType?: MediaKind;
   /** Carrousel: alle foto-URL's. */
   mediaUrls?: string[];
+  cover?: MediaCover;
   /** Al genormaliseerd (alleen wat met deze media kan). */
   targets: PublishTargets;
   /** Zoals de client ze stuurde (voor publishForAccount). */
@@ -250,6 +252,7 @@ export async function publishDirectWithHistory(
     mediaUrl: input.mediaUrl,
     mediaType: input.mediaType,
     ...(input.mediaUrls ? { mediaUrls: input.mediaUrls } : {}),
+    ...(input.cover ? { cover: input.cover } : {}),
     thumb:
       input.mediaType === "image" && /^https?:/.test(input.mediaUrl || "")
         ? input.mediaUrl
@@ -272,6 +275,7 @@ export async function publishDirectWithHistory(
       mediaUrl: input.mediaUrl,
       mediaType: input.mediaType,
       mediaUrls: input.mediaUrls,
+      cover: input.cover,
       targets: input.requestedTargets,
       captions: input.captions,
       dryRun: input.dryRun,
@@ -297,5 +301,5 @@ export async function publishDirectWithHistory(
 
 /** Wordt deze media-URL nog door een entry gebruikt? */
 export async function historyReferencesMedia(url: string): Promise<boolean> {
-  return (await readAll()).some((e) => e.mediaUrl === url);
+  return (await readAll()).some((e) => e.mediaUrl === url || e.cover?.url === url);
 }

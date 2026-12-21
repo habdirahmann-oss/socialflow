@@ -10,6 +10,7 @@ import {
 } from "@/lib/publish";
 import { requireAuth } from "@/lib/auth";
 import { listAccounts } from "@/lib/accounts";
+import { parseCover } from "@/lib/media";
 import { normalizeTargets } from "@/lib/targets";
 import { publishDirectWithHistory } from "@/lib/history";
 
@@ -20,6 +21,8 @@ interface PublishBody {
   accountId?: unknown;
   /** Bij voorkeur { url, type } (directe upload); { dataUrl, type } blijft als fallback. */
   media?: MediaInput | MediaInput[] | null;
+  /** Zelfgekozen thumbnail bij een video: { url, offsetMs? }. */
+  cover?: unknown;
   targets?: unknown;
   captions?: unknown;
   subject?: unknown;
@@ -69,8 +72,10 @@ export async function POST(req: Request) {
   const dryRun = body.dryRun === true;
 
   let media: Awaited<ReturnType<typeof resolveMediaInput>>;
+  let cover: ReturnType<typeof parseCover>;
   try {
     media = await resolveMediaInput(body.media as MediaInput | MediaInput[] | null | undefined, dryRun);
+    cover = media?.type === "video" ? parseCover(body.cover) : undefined;
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Media opslaan mislukt" },
@@ -100,6 +105,7 @@ export async function POST(req: Request) {
         mediaUrl: media?.url,
         mediaType: media?.type,
         mediaUrls: media?.urls,
+        cover,
         targets: normalizeTargets(requestedTargets, media?.type).targets,
         requestedTargets,
         captions,
@@ -120,6 +126,7 @@ export async function POST(req: Request) {
       mediaUrl: media?.url,
       mediaType: media?.type,
       mediaUrls: media?.urls,
+      cover,
       targets: requestedTargets,
       captions,
       dryRun,
