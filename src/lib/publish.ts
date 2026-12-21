@@ -22,7 +22,12 @@ import {
   postCarouselToInstagramDirect,
 } from "./instagram";
 import { expiredMessage, errorText, isMetaTokenError } from "./token-status";
-import { loadTtbConnection, ttbPublishPhotos, ttbPublishVideo } from "./tiktok-business";
+import {
+  isTtbPhotoOutage,
+  loadTtbConnection,
+  ttbPublishPhotos,
+  ttbPublishVideo,
+} from "./tiktok-business";
 import {
   loadTikTokConnection,
   postToTikTok,
@@ -430,17 +435,24 @@ export async function publishForAccount(opts: {
           // TikTok Business API: direct openbaar op het account
           const caption = fullText(captions.tiktok);
           const settings = captions.tiktok?.tiktok;
-          const r =
-            media!.kind === "image"
-              ? await ttbPublishPhotos(
-                  ttbConn!,
-                  images.map(appMediaUrl),
-                  caption,
-                  captions.tiktok?.title,
-                  settings,
-                )
-              : await ttbPublishVideo(ttbConn!, appMediaUrl(media!.url), caption, settings, cover);
-          return { id: r.id };
+          try {
+            const r =
+              media!.kind === "image"
+                ? await ttbPublishPhotos(
+                    ttbConn!,
+                    images.map(appMediaUrl),
+                    caption,
+                    captions.tiktok?.title,
+                    settings,
+                  )
+                : await ttbPublishVideo(ttbConn!, appMediaUrl(media!.url), caption, settings, cover);
+            return { id: r.id };
+          } catch (e) {
+            // Foto-storing bij TikTok: via de gewone koppeling (hieronder) naar
+            // de inbox, zodat de post niet verloren gaat.
+            const canFallBack = ttConn && ttConn.status !== "needs_reauth";
+            if (media!.kind !== "image" || !isTtbPhotoOutage(e) || !canFallBack) throw e;
+          }
         }
         if (media!.kind === "image") {
           // Fotopost: TikTok haalt de foto's op via ons geverifieerde domein.

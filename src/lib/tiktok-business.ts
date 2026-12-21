@@ -8,7 +8,7 @@
  */
 import { kvGet, kvSet, kvUpdate, withLock } from "./store";
 import { APP_URL } from "./config";
-import { fetchJson, sleep } from "./http";
+import { HttpError, fetchJson, sleep } from "./http";
 import { appMediaUrl } from "./media";
 import type { MediaCover } from "./types";
 import {
@@ -63,8 +63,18 @@ async function call<T>(
     },
     { label },
   );
-  if (res.code !== 0) throw new Error(`${label}: ${res.message || `code ${res.code}`}`);
+  if (res.code !== 0) {
+    throw new HttpError(`${label}: ${res.message || `code ${res.code}`}`, { code: res.code });
+  }
   return res.data as T;
+}
+
+/**
+ * Storing bij TikTok (gezien vanaf 21 dec 2026): het foto-endpoint weigert elke
+ * geldige aanvraag met deze melding, op elk account. Er is dan niets geplaatst.
+ */
+export function isTtbPhotoOutage(e: unknown): boolean {
+  return e instanceof HttpError && e.code === 40002 && /parameter type is incorrect/i.test(e.message);
 }
 
 interface TtbTokens {
