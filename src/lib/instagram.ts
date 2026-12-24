@@ -81,7 +81,16 @@ export async function igLongLivedToken(
     `https://graph.instagram.com/access_token?${params}`,
     {},
     { label: "IG long-lived token" },
-  );
+  ).catch((e: unknown) => {
+    // Meta geeft dan een onbruikbaar token: het IG-account heeft geen rol in de
+    // app (of is geen zakelijk/creator-account). De Facebook-route werkt wel.
+    if (e instanceof Error && /Unsupported request/i.test(e.message)) {
+      throw new Error(
+        "Instagram geeft dit account geen toegang via 'Inloggen met Instagram'. Koppel Instagram via Facebook (de pagina waaraan het account hangt).",
+      );
+    }
+    throw e;
+  });
   if (!data.access_token) throw new Error("IG long-lived token mislukt");
   return {
     token: data.access_token,
